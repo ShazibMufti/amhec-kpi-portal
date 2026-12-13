@@ -348,6 +348,8 @@ async function startApp(session){
 }
 const isMgr = () => S.me && (S.me.role==='supervisor'||S.me.role==='admin');
 const isAdmin = () => S.me && S.me.role==='admin';
+// Admin also sees own name in Weekly plan and Dashboard
+const vTeam = () => isAdmin() ? [S.me,...S.team].sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')) : S.team;
 
 const TITLES={my:'My KPOs',mydash:'My Dashboard',myplan:'My plan',approvals:'Approvals',dashboard:'Dashboard',plan:'Weekly plan',plans:'Team plans',ir:'Investigations',setup:'Setup'};
 function shell(){
@@ -838,7 +840,7 @@ function period(){
 const weekBounds = () => { const [from,to]=period(); return D.type==='week' ? [D.week, D.week] : wkRange(from,to); };
 async function viewDashboard(){
   const m=$('#main'); const years=[]; for(let y=new Date().getFullYear(); y>=2026; y--) years.push(y);
-  const groups=[...new Set(S.team.map(p=>p.designation).filter(Boolean))].sort();
+  const groups=[...new Set(vTeam().map(p=>p.designation).filter(Boolean))].sort();
   m.innerHTML=`<h1>Dashboard</h1><p class="lead">Team performance for any period. A week's score is the share of counted KPOs whose target was met; month, quarter and year scores are the average of the submitted weeks.</p>
   <div class="panel row" style="margin-bottom:16px">
     <label class="f" for="dType">View<select id="dType">${[['week','Week'],['month','Month'],['quarter','Quarter'],['year','Year']].map(([v,t])=>`<option value="${v}" ${D.type===v?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -858,7 +860,7 @@ async function viewDashboard(){
   $('#dExp').onclick=exportExcel;
   const [from,to,label,maxrank]=period(); const [F,T]=weekBounds();
   try{
-    const team=S.team.filter(p=>!D.group||p.designation===D.group); const ids=new Set(team.map(p=>p.id));
+    const team=vTeam().filter(p=>!D.group||p.designation===D.group); const ids=new Set(team.map(p=>p.id));
     const [sc,kr,ms,evr,subs]=await Promise.all([
       sb.rpc('period_scores',{p_from:F,p_to:T,p_maxrank:maxrank}),
       sb.rpc('kpi_rollup',{p_from:F,p_to:T}),
@@ -989,12 +991,12 @@ async function exportExcel(){
 const P = { week:thisWeek(), officer:null };
 async function viewPlan(){
   const m=$('#main');
-  if(!S.team.length){ m.innerHTML='<h1>Weekly plan</h1><div class="empty"><b>No officers in your team yet</b>QHSE sets which officers report to you.</div>'; return; }
-  if(!P.officer) P.officer=S.team[0].id;
+  if(!vTeam().length){ m.innerHTML='<h1>Weekly plan</h1><div class="empty"><b>No officers in your team yet</b>QHSE sets which officers report to you.</div>'; return; }
+  if(!P.officer) P.officer=vTeam()[0].id;
   m.innerHTML=`<h1>Weekly plan</h1><p class="lead">See one officer's full week, Saturday to Friday, KPO by KPO. Click a day (Sat to Fri) to open that day for this officer or the whole team. KPOs are created automatically from the designation's assignments in Setup; change a target or add a KPO here only for this one week.</p>
   ${ribbon(P.week,'pl')}
   <div class="panel row" style="margin-bottom:16px">
-    <label class="f" for="pOff" style="min-width:260px;flex:1">Officer<select id="pOff">${S.team.map(p=>`<option value="${p.id}" ${P.officer===p.id?'selected':''}>${esc(p.full_name)} – ${esc(p.designation||'')}</option>`).join('')}</select></label>
+    <label class="f" for="pOff" style="min-width:260px;flex:1">Officer<select id="pOff">${vTeam().map(p=>`<option value="${p.id}" ${P.officer===p.id?'selected':''}>${esc(p.full_name)} – ${esc(p.designation||'')}</option>`).join('')}</select></label>
   </div><div id="pBody" class="empty">Loading…</div>`;
   bindRibbon('pl',()=>P.week,w=>P.week=w,viewPlan);
   $('#pOff').onchange=e=>{P.officer=e.target.value;viewPlan();};
@@ -1033,7 +1035,7 @@ async function viewPlan(){
       const t=$('#pAddT').value===''?null:Number($('#pAddT').value);
       const {error}=await sb.from('week_kpis').insert({officer_id:P.officer,week_start:P.week,kpi_id:k.id,kpi_code:k.code,kpi_name:k.name,unit:k.unit,category:k.category,frequency:k.frequency,period:k.period,measure:k.measure,direction:k.direction,period_target:k.measure==='percent'?100:t,target:weeklyTarget(t,k.period,k.measure),weight:k.default_weight||1});
       if(error) return err(error); await recalc(); toast('KPO added for this week.'); viewPlan(); };
-    $('#pRef').onclick=()=>openRefresh(P.officer,P.week,(S.team.find(p=>p.id===P.officer)||{}).full_name,viewPlan);
+    $('#pRef').onclick=()=>openRefresh(P.officer,P.week,(vTeam().find(p=>p.id===P.officer)||{}).full_name,viewPlan);
   }catch(x){ err(x); }
 }
 // ---------- Refresh week KPOs from Setup ----------
