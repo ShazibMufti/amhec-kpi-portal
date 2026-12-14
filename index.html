@@ -349,6 +349,8 @@ async function startApp(session){
 const isMgr = () => S.me && (S.me.role==='supervisor'||S.me.role==='admin');
 const isAdmin = () => S.me && S.me.role==='admin';
 // Admin also sees own name in Weekly plan and Dashboard
+// only the portal owner can change an approved week
+const canEditApproved = () => !!(S.me && S.me.can_edit_approved);
 const noKpo = () => !!(S.me && S.me.kpo_exempt);
 const vTeam = () => isAdmin() && !noKpo() ? [S.me,...S.team].sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')) : S.team;
 
@@ -1049,7 +1051,7 @@ async function viewPlan(){
     const b=$('#pBody'); b.className='panel';
     b.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">${rows.length} KPOs this week</h2>${spill(st)}</div>
       ${st==='submitted'?'<div class="note warn" style="margin-bottom:10px">The officer has already submitted this week. Changing targets updates the score.</div>':''}
-      ${locked?`<div class="note good row" style="margin-bottom:10px;justify-content:space-between"><span>This week is approved and locked.</span>${isAdmin()?'<button class="btn sm" id="pAdm">✎ Edit approved week (admin)</button>':''}</div>`:''}
+      ${locked?`<div class="note good row" style="margin-bottom:10px;justify-content:space-between"><span>This week is approved and locked.</span>${canEditApproved()?'<button class="btn sm" id="pAdm">✎ Edit approved week (admin)</button>':''}</div>`:''}
       ${rows.length?`<div class="scroll"><table><thead><tr><th>KPO</th><th>Frequency</th><th class="n">Target per period</th><th>${dayHeadBtn(P.week)}</th><th></th></tr></thead><tbody>
       ${rows.map(r=>`<tr><td><div class="code">${esc(r.kpi_code||'')}</div><div class="kpiname">${esc(kFull(r))}</div>${kInfo(r)}</td><td class="small">${esc(r.frequency||'')}</td>
         <td class="n">${r.measure==='percent'?'100%':`<input type="number" min="0" step="any" id="t_${r.id}" value="${r.period_target??''}" placeholder="none" style="width:96px" ${locked?'disabled':''} aria-label="Target per period">`}</td>
