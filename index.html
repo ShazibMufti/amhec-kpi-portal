@@ -265,7 +265,7 @@ const thuOf = k => addD(parse(k),5);
 const wkLabel = k => { const s=parse(k), e=addD(s,6); return `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]} ${e.getFullYear()}`; };
 const shortD = k => { const d=parse(k); return `${d.getDate()} ${MON[d.getMonth()]}`; };
 function weeksIn(from,to){ // Saturdays whose Thursday falls in [from,to], up to today
-  const end = to > new Date() ? new Date() : to; let s=satOf(addD(from,5)); if(addD(s,5)<from) s=addD(s,7);
+  const end = to > new Date() ? new Date() : to; let s=satOf(addD(from,-5)); if(addD(s,5)<from) s=addD(s,7);
   let n=0; while(addD(s,5)<=end){ n++; s=addD(s,7);} return n; }
 const wkRange = (from,to) => [ymd(addD(from,-5)), ymd(addD(to,-5))]; // week_start bounds for weeks whose Thursday is in range
 function periodWindow(period, d){ // calendar window of a KPO period containing date d
@@ -343,17 +343,18 @@ async function startApp(session){
   const {data:ll} = await sb.from('lookup_lists').select('name,items'); S.lists=Object.fromEntries((ll||[]).map(l=>[l.name,l.items||[]]));
   const {data:team} = await sb.from('profiles').select('*').eq('active',true).order('full_name');
   try{ const {data:ki}=await sb.from('kpi_library').select('id,target_text').not('target_text','is',null); S.kinfo=Object.fromEntries((ki||[]).map(k=>[k.id,k])); }catch(_){ S.kinfo={}; }
-  S.team = (team||[]).filter(p=>p.id!==me.id);
+  S.team = (team||[]).filter(p=>p.id!==me.id && !p.kpo_exempt); // managers marked 'view & approve only' do not submit KPOs
   shell(); route();
 }
 const isMgr = () => S.me && (S.me.role==='supervisor'||S.me.role==='admin');
 const isAdmin = () => S.me && S.me.role==='admin';
 // Admin also sees own name in Weekly plan and Dashboard
-const vTeam = () => isAdmin() ? [S.me,...S.team].sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')) : S.team;
+const noKpo = () => !!(S.me && S.me.kpo_exempt);
+const vTeam = () => isAdmin() && !noKpo() ? [S.me,...S.team].sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')) : S.team;
 
 const TITLES={my:'My KPOs',mydash:'My Dashboard',myplan:'My plan',approvals:'Approvals',dashboard:'Dashboard',plan:'Weekly plan',plans:'Team plans',ir:'Investigations',setup:'Setup'};
 function shell(){
-  const tabs=[['my','My KPOs'],...(isMgr()?[]:[['mydash','My Dashboard']]),['myplan','My plan']];
+  const tabs=noKpo()?[]:[['my','My KPOs'],...(isMgr()?[]:[['mydash','My Dashboard']]),['myplan','My plan']];
   if(isMgr()) tabs.push(['approvals','Approvals'],['dashboard','Dashboard'],['plan','Weekly plan'],['plans','Team plans']);
   tabs.push(['ir','Investigations']);
   if(isAdmin()) tabs.push(['setup','Setup']);
@@ -391,9 +392,10 @@ async function refreshPending(){
 function go(k){ S.tab=k; try{ if(location.hash!=='#'+k) history.pushState(null,'','#'+k); }catch(_){} route(); window.scrollTo(0,0); }
 document.addEventListener('click',e=>{ if(e.target.id==='goPlan'){ PL.week=thisWeek(); go('myplan'); return; } const a=e.target.closest('a[href^="#"]'); if(!a||!S.me) return; const k=a.getAttribute('href').slice(1); if(!TITLES[k]) return; e.preventDefault(); go(k); });
 function route(){
-  let t=S.tab||(location.hash||'#my').slice(1).split('/')[0];
-  const allowed=['my','myplan','ir']; if(!isMgr()) allowed.push('mydash'); if(isMgr()) allowed.push('approvals','dashboard','plan','plans'); if(isAdmin()) allowed.push('setup');
-  if(!allowed.includes(t)) t='my';
+  const home=noKpo()?'dashboard':'my';
+  let t=S.tab||(location.hash||'#'+home).slice(1).split('/')[0];
+  const allowed=noKpo()?['ir']:['my','myplan','ir']; if(!isMgr()) allowed.push('mydash'); if(isMgr()) allowed.push('approvals','dashboard','plan','plans'); if(isAdmin()) allowed.push('setup');
+  if(!allowed.includes(t)) t=home;
   document.querySelectorAll('.side nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===t)); 
   ({my:viewMy, mydash:viewMyDash, myplan:viewMyPlan, approvals:viewApprovals, dashboard:viewDashboard, plan:viewPlan, plans:viewPlans, ir:viewIR, setup:viewSetup})[t]();
 }
@@ -873,9 +875,11 @@ async function viewDashboard(){
     const due=D.type==='week'?(parse(D.week)<=new Date()?1:0):weeksIn(from,to);
     // submission rate counts only weeks that are already due (Thursday passed), one per officer-week
     const lastDue=D.type==='week'?D.week:ymd(addD(satOf(addD(new Date(),-5)),0));
-    const subDue=new Set(S2.filter(s=>s.week_start<=lastDue).map(s=>s.officer_id+'|'+s.week_start)).size;
+    const subDueSet=new Set(S2.filter(s=>s.week_start<=lastDue).map(s=>s.officer_id+'|'+s.week_start)); const subDue=subDueSet.size;
+    // an officer counts as submitted when every due week in the period is submitted
+    const offDone=due?team.filter(p=>S2.filter(s=>s.officer_id===p.id&&s.week_start<=lastDue).length>=due).length:0;
     D.cache={team,label,F,T};
-    const rows=team.map(p=>({p, weeks:S2.filter(s=>s.officer_id===p.id).length, score:scoreOf[p.id]??null})).sort((a,b)=>(b.score??-1)-(a.score??-1));
+    const rows=team.map(p=>({p, weeks:S2.filter(s=>s.officer_id===p.id&&s.week_start<=lastDue).length, score:scoreOf[p.id]??null})).sort((a,b)=>(b.score??-1)-(a.score??-1));
     const scored=rows.filter(r=>r.score!=null); const avg=scored.length? scored.reduce((a,r)=>a+r.score,0)/scored.length : null;
     const tw=thisWeek(); const subNow=subs.filter(s=>ids.has(s.officer_id)&&s.week_start===tw).length;
     const pending=S2.filter(s=>s.status==='submitted').length;
@@ -889,17 +893,14 @@ async function viewDashboard(){
     b.innerHTML=`<div class="tiles">
       <div class="tile"><span class="k">Team score, ${esc(label)}</span><span class="v" style="color:${col(avg)}">${pct(avg)}</span><span class="s">${rpill(avg)}</span></div>
       <div class="tile"><span class="k">Submitted this week</span><span class="v">${subNow}/${team.length}</span><span class="s">${esc(wkLabel(tw))}</span></div>
-      <div class="tile"><span class="k">Submission rate</span><span class="v">${due&&team.length?Math.min(100,Math.round(100*subDue/(due*team.length))):0}%</span><span class="s">${subDue} of ${due*team.length} officer-weeks</span></div>
+      <div class="tile"><span class="k">Officers submitted</span><span class="v">${offDone} <small style="font-size:.5em;color:var(--muted)">of ${team.length}</small></span><span class="s">${due?`${due} week${due>1?'s':''} due · ${due&&team.length?Math.min(100,Math.round(100*subDue/(due*team.length))):0}% of officer-weeks`:'No week due yet'}</span></div>
       <div class="tile"><span class="k">Waiting approval</span><span class="v" style="color:${pending?'var(--warn)':'inherit'}">${pending}</span><span class="s"><a class="link" href="#approvals">Open approvals</a></span></div>
     </div>
-    <div class="cols">
+    <div class="stack" style="margin-top:12px">
       <div class="panel"><h2>Officer ranking</h2><div class="scroll"><table><thead><tr><th>#</th><th>Officer</th><th class="n">Weeks</th><th>Score</th><th>Rating</th></tr></thead><tbody>
         ${rows.map((r,i)=>`<tr class="click" data-o="${r.p.id}" data-s="${esc(((r.p.employee_no||'')+' '+(r.p.full_name||'')+' '+(r.p.email||'')).toLowerCase())}"><td>${r.score!=null?i+1:'–'}</td><td><div class="kpiname">${esc(r.p.full_name)}</div><div class="sub">${r.p.employee_no?'CAM '+esc(r.p.employee_no)+' · ':''}${esc(r.p.designation||'')}</div></td><td class="n">${r.weeks}/${due}</td><td>${meter(r.score)}</td><td>${rpill(r.score)}</td></tr>`).join('')}
       </tbody></table></div><p class="small muted" id="dNo" hidden>No officer matches your search.</p><p class="small muted">Select an officer for the full review.</p></div>
-      <div class="stack">
-        <div class="panel chart"><h2>Team score by month, ${D.year}</h2>${bars(mon, MON)}</div>
-        <div class="panel"><h2>Weakest KPOs, ${esc(label)}</h2>${kList.length?`<table><tbody>${kList.slice(0,12).map(k=>`<tr><td><div class="code">${esc(k.code||'')}</div>${esc(k.n)}<div class="sub">${k.m==='percent'?'average %':'Done '+num(k.a)+' of '+num(Math.round(k.t*10)/10)}</div></td><td style="width:42%">${meter(k.ach)}</td></tr>`).join('')}</tbody></table><p class="small muted">${kList.length} KPOs in this period; the 12 lowest are shown. Export to Excel for all.</p>`:'<p class="muted small">No submitted weeks in this period.</p>'}</div>
-      </div></div>`;
+      </div>`;
     const nameOf=Object.fromEntries(team.map(p=>[p.id,p.full_name]));
     const EVR=(evr||[]).filter(r=>ids.has(r.officer_id)).map(r=>({...r,e:evOf(r)})).filter(r=>r.e.note||r.e.links.length).sort((a,b)=>b.week_start.localeCompare(a.week_start)||String(nameOf[a.officer_id]).localeCompare(nameOf[b.officer_id]));
     b.insertAdjacentHTML('beforeend',`<div class="panel" id="cmP"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><h2 style="margin:0">Comments & evidence, ${esc(label)}</h2><p class="small muted" style="margin:4px 0 0">What officers wrote in "Add evidence". Use it to spot work that comes up again and again and may need its own KPO.</p></div>
@@ -914,6 +915,7 @@ async function viewDashboard(){
       $('#cmMore').innerHTML=f.length>cmLim?`<button class="btn line" id="cmM" style="margin-top:8px">Show more (${f.length-cmLim})</button>`:`<p class="small muted" style="margin:8px 0 0">${f.length} entries</p>`;
       $('#cmM')&&($('#cmM').onclick=()=>{cmLim+=50; cmDraw();}); };
     $('#cmQ').oninput=cmDraw; $('#cmOnly').onchange=cmDraw; cmDraw();
+    b.insertAdjacentHTML('beforeend',`<div class="panel chart" style="margin-top:16px"><h2>Team score by month, ${D.year}</h2>${bars(mon, MON)}</div>`);
     document.querySelectorAll('tr[data-o]').forEach(tr=>tr.onclick=()=>officerDetail(team.find(p=>p.id===tr.dataset.o)));
     const filt=()=>{ const q=D.q.trim().toLowerCase(); let n=0; document.querySelectorAll('tr[data-o]').forEach(tr=>{ const ok=!q||tr.dataset.s.includes(q); tr.hidden=!ok; if(ok) n++; }); $('#dNo').hidden=n>0; };
     $('#dSearch').oninput=e=>{ D.q=e.target.value; filt(); }; filt();
