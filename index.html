@@ -893,13 +893,14 @@ async function viewDashboard(){
     b.innerHTML=`<div class="tiles">
       <div class="tile"><span class="k">Team score, ${esc(label)}</span><span class="v" style="color:${col(avg)}">${pct(avg)}</span><span class="s">${rpill(avg)}</span></div>
       <div class="tile"><span class="k">Submitted this week</span><span class="v">${subNow}/${team.length}</span><span class="s">${esc(wkLabel(tw))}</span></div>
-      <div class="tile"><span class="k">Officers submitted</span><span class="v">${offDone} <small style="font-size:.5em;color:var(--muted)">of ${team.length}</small></span><span class="s">${due?`${due} week${due>1?'s':''} due · ${due&&team.length?Math.min(100,Math.round(100*subDue/(due*team.length))):0}% of officer-weeks`:'No week due yet'}</span></div>
+      <div class="tile"><span class="k">Submission rate</span><span class="v">${due&&team.length?Math.min(100,Math.round(100*offDone/team.length)):0}%</span><span class="s">${due?`${offDone} of ${team.length} officers submitted · ${due} week${due>1?'s':''} due`:'No week due yet'}</span></div>
       <div class="tile"><span class="k">Waiting approval</span><span class="v" style="color:${pending?'var(--warn)':'inherit'}">${pending}</span><span class="s"><a class="link" href="#approvals">Open approvals</a></span></div>
     </div>
     <div class="stack" style="margin-top:12px">
       <div class="panel"><h2>Officer ranking</h2><div class="scroll"><table><thead><tr><th>#</th><th>Officer</th><th class="n">Weeks</th><th>Score</th><th>Rating</th></tr></thead><tbody>
         ${rows.map((r,i)=>`<tr class="click" data-o="${r.p.id}" data-s="${esc(((r.p.employee_no||'')+' '+(r.p.full_name||'')+' '+(r.p.email||'')).toLowerCase())}"><td>${r.score!=null?i+1:'–'}</td><td><div class="kpiname">${esc(r.p.full_name)}</div><div class="sub">${r.p.employee_no?'CAM '+esc(r.p.employee_no)+' · ':''}${esc(r.p.designation||'')}</div></td><td class="n">${r.weeks}/${due}</td><td>${meter(r.score)}</td><td>${rpill(r.score)}</td></tr>`).join('')}
       </tbody></table></div><p class="small muted" id="dNo" hidden>No officer matches your search.</p><p class="small muted">Select an officer for the full review.</p></div>
+      <div class="panel chart"><h2>Team score by month, ${D.year}</h2>${bars(mon, MON)}</div>
       </div>`;
     const nameOf=Object.fromEntries(team.map(p=>[p.id,p.full_name]));
     const EVR=(evr||[]).filter(r=>ids.has(r.officer_id)).map(r=>({...r,e:evOf(r)})).filter(r=>r.e.note||r.e.links.length).sort((a,b)=>b.week_start.localeCompare(a.week_start)||String(nameOf[a.officer_id]).localeCompare(nameOf[b.officer_id]));
@@ -915,7 +916,6 @@ async function viewDashboard(){
       $('#cmMore').innerHTML=f.length>cmLim?`<button class="btn line" id="cmM" style="margin-top:8px">Show more (${f.length-cmLim})</button>`:`<p class="small muted" style="margin:8px 0 0">${f.length} entries</p>`;
       $('#cmM')&&($('#cmM').onclick=()=>{cmLim+=50; cmDraw();}); };
     $('#cmQ').oninput=cmDraw; $('#cmOnly').onchange=cmDraw; cmDraw();
-    b.insertAdjacentHTML('beforeend',`<div class="panel chart" style="margin-top:16px"><h2>Team score by month, ${D.year}</h2>${bars(mon, MON)}</div>`);
     document.querySelectorAll('tr[data-o]').forEach(tr=>tr.onclick=()=>officerDetail(team.find(p=>p.id===tr.dataset.o)));
     const filt=()=>{ const q=D.q.trim().toLowerCase(); let n=0; document.querySelectorAll('tr[data-o]').forEach(tr=>{ const ok=!q||tr.dataset.s.includes(q); tr.hidden=!ok; if(ok) n++; }); $('#dNo').hidden=n>0; };
     $('#dSearch').oninput=e=>{ D.q=e.target.value; filt(); }; filt();
