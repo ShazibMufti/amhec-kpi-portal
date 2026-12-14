@@ -175,7 +175,7 @@ table.plt input{width:84px;text-align:center}
 ol.tl{list-style:none;margin:6px 0;padding:0 0 0 14px;border-left:2px solid #c7d2fe;display:grid;gap:8px}
 ol.tl li{position:relative;font-size:13.5px}
 ol.tl li::before{content:"";position:absolute;left:-20px;top:4px;width:10px;height:10px;border-radius:50%;background:#a5b4fc}
-ol.tl li.ev-approved::before{background:var(--good)} ol.tl li.ev-edited::before{background:var(--warn,#d97706)} ol.tl li.ev-returned::before{background:var(--bad)} ol.tl li.ev-submitted::before{background:var(--brand2)}
+ol.tl li.ev-approved::before{background:var(--good)} ol.tl li.ev-returned::before{background:var(--bad)} ol.tl li.ev-submitted::before{background:var(--brand2)}
 details.perf .tiles{margin:0}
 .evb{margin-top:6px;border:1px dashed #c7d2fe;background:#fff;color:var(--muted);border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer}
 .evb:hover{color:var(--brand);border-color:var(--brand)}
@@ -426,7 +426,7 @@ function weeksOfMonth(y,m){ let s=satOf(new Date(y,m,1)); if(thuOf(ymd(s)).getMo
 const inWeekScore = r => r.target!=null && (r.period==='day'||r.period==='week'||(Number(r.actual)||0)>0);
 const metRow = r => (ach(r.direction, r.measure==='percent'?100:r.target, r.actual, r.measure)||0) >= 0.999;
 const metPill = r => !inWeekScore(r) ? `<span class="sub">${r.target==null?'Record only':'Not counted (nothing entered)'}</span>` : metRow(r) ? '<span class="pill r-ex">✓ Target met</span>' : '<span class="pill r-po">✗ Not met</span>';
-const EVT_LABEL={submitted:'Submitted',approved:'Approved',returned:'Returned',edited:'Edited after approval'};
+const EVT_LABEL={submitted:'Submitted',approved:'Approved',returned:'Returned'};
 const kLib = r => (S.kinfo||{})[r.kpi_id]||{};
 const kFull = r => r.kpi_name||'';
 const kTarget = r => kLib(r).target_text||r.target_text||'';
@@ -994,20 +994,18 @@ function openAdminEdit(rows, sub, name, onDone){
   const tot=(r,vals)=>{ const n=vals.filter(v=>v!==''&&v!=null).map(Number); return r.measure==='percent'?(n.length?n.reduce((a,b)=>a+b,0)/n.length:null):n.reduce((a,b)=>a+b,0); };
   md.innerHTML=`<div class="panel stack" role="dialog" aria-modal="true" aria-label="Edit approved week" style="max-width:1150px;width:96vw">
     <div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Edit approved week – ${esc(name||'')}</h2>
-      <div class="muted small">Week of ${esc(wkLabel(P.week))} · Admin only. The week stays approved; the score is recalculated and the change is recorded in the week's history.</div></div>
+      <div class="muted small">Week of ${esc(wkLabel(P.week))} · Admin only. The week stays approved and the score is recalculated.</div></div>
       <button class="btn line" id="aeX">Close</button></div>
     <div class="scroll"><table><thead><tr><th>KPO</th><th class="n">Target per period</th>${DAYN.slice(0,6).map(d=>`<th class="n">${d}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>
     ${rows.map(r=>`<tr data-r="${r.id}"><td><div class="code">${esc(r.kpi_code||'')}</div><div class="kpiname small">${esc(r.kpi_name||'')}</div><div class="muted small">${esc(r.frequency||'')}</div></td>
       <td class="n">${r.measure==='percent'?'100%':`<input type="number" min="0" step="any" data-t value="${r.period_target??''}" style="width:80px" aria-label="Target per period">`}</td>
       ${DAYN.slice(0,6).map((d,i)=>`<td class="n"><input type="number" min="0" step="any" data-d="${i}" value="${dayVal(r,i)??''}" style="width:62px" aria-label="${d}"></td>`).join('')}
       <td class="n"><b data-tot>${num(r.actual??0)}</b></td></tr>`).join('')}</tbody></table></div>
-    <label class="f" for="aeWhy">Reason for the change (required)<textarea id="aeWhy" rows="2" placeholder="e.g. Officer sent evidence late for 2 toolbox talks"></textarea></label>
     <div class="row"><button class="btn" id="aeSave">Save changes</button><span class="muted small" id="aeMsg"></span></div></div>`;
   $('#aeX').onclick=close;
   md.querySelectorAll('tr[data-r]').forEach(tr=>{ const r=rows.find(x=>x.id===tr.dataset.r);
     tr.querySelectorAll('[data-d]').forEach(el=>el.oninput=()=>{ const v=[...tr.querySelectorAll('[data-d]')].map(e=>e.value); const t=tot(r,v); tr.querySelector('[data-tot]').textContent=t==null?'–':num(Math.round(t*100)/100); }); });
   $('#aeSave').onclick=async()=>{
-    const why=$('#aeWhy').value.trim(); if(!why) return toast('Write the reason for the change.');
     const vals={}; let n=0;
     md.querySelectorAll('tr[data-r]').forEach(tr=>{ const r=rows.find(x=>x.id===tr.dataset.r);
       const d=[...tr.querySelectorAll('[data-d]')].map(e=>e.value===''?null:Number(e.value)); d.push(dayVal(r,6)==null?null:Number(dayVal(r,6)));
@@ -1017,7 +1015,7 @@ function openAdminEdit(rows, sub, name, onDone){
       if(JSON.stringify(d)!==JSON.stringify(old)||tChanged){ vals[r.id]={v:d}; if(tChanged) vals[r.id].t=t; n++; } });
     if(!n) return toast('No changes to save.');
     $('#aeSave').disabled=true;
-    const {data,error}=await sb.rpc('admin_edit_week',{p_officer:P.officer,p_week:P.week,p_values:vals,p_reason:why});
+    const {data,error}=await sb.rpc('admin_edit_week',{p_officer:P.officer,p_week:P.week,p_values:vals});
     if(error){ $('#aeSave').disabled=false; return err(error); }
     close(); toast(`Saved ${n} KPO${n>1?'s':''}. Week score ${pct(data?.old_score)} → ${pct(data?.new_score)}.`); onDone&&onDone(); };
 }
