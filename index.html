@@ -871,6 +871,9 @@ async function viewDashboard(){
     const scoreOf=Object.fromEntries((sc.data||[]).filter(x=>ids.has(x.officer_id)).map(x=>[x.officer_id,Number(x.score)]));
     const S2=subs.filter(s=>ids.has(s.officer_id)&&s.week_start>=F&&s.week_start<=T);
     const due=D.type==='week'?(parse(D.week)<=new Date()?1:0):weeksIn(from,to);
+    // submission rate counts only weeks that are already due (Thursday passed), one per officer-week
+    const lastDue=D.type==='week'?D.week:ymd(addD(satOf(addD(new Date(),-5)),0));
+    const subDue=new Set(S2.filter(s=>s.week_start<=lastDue).map(s=>s.officer_id+'|'+s.week_start)).size;
     D.cache={team,label,F,T};
     const rows=team.map(p=>({p, weeks:S2.filter(s=>s.officer_id===p.id).length, score:scoreOf[p.id]??null})).sort((a,b)=>(b.score??-1)-(a.score??-1));
     const scored=rows.filter(r=>r.score!=null); const avg=scored.length? scored.reduce((a,r)=>a+r.score,0)/scored.length : null;
@@ -886,7 +889,7 @@ async function viewDashboard(){
     b.innerHTML=`<div class="tiles">
       <div class="tile"><span class="k">Team score, ${esc(label)}</span><span class="v" style="color:${col(avg)}">${pct(avg)}</span><span class="s">${rpill(avg)}</span></div>
       <div class="tile"><span class="k">Submitted this week</span><span class="v">${subNow}/${team.length}</span><span class="s">${esc(wkLabel(tw))}</span></div>
-      <div class="tile"><span class="k">Submission rate</span><span class="v">${due&&team.length?Math.round(100*S2.length/(due*team.length)):0}%</span><span class="s">${S2.length} of ${due*team.length} officer-weeks</span></div>
+      <div class="tile"><span class="k">Submission rate</span><span class="v">${due&&team.length?Math.min(100,Math.round(100*subDue/(due*team.length))):0}%</span><span class="s">${subDue} of ${due*team.length} officer-weeks</span></div>
       <div class="tile"><span class="k">Waiting approval</span><span class="v" style="color:${pending?'var(--warn)':'inherit'}">${pending}</span><span class="s"><a class="link" href="#approvals">Open approvals</a></span></div>
     </div>
     <div class="cols">
