@@ -343,6 +343,7 @@ async function startApp(session){
   const {data:ll} = await sb.from('lookup_lists').select('name,items'); S.lists=Object.fromEntries((ll||[]).map(l=>[l.name,l.items||[]]));
   const {data:team} = await sb.from('profiles').select('*').eq('active',true).order('full_name');
   try{ const {data:ki}=await sb.from('kpi_library').select('id,target_text').not('target_text','is',null); S.kinfo=Object.fromEntries((ki||[]).map(k=>[k.id,k])); }catch(_){ S.kinfo={}; }
+  S.people = team||[]; // everyone active, used to show names (e.g. Reports to)
   S.team = (team||[]).filter(p=>p.id!==me.id && !p.kpo_exempt); // managers marked 'view & approve only' do not submit KPOs
   shell(); route();
 }
@@ -795,7 +796,7 @@ async function viewApprovals(){
   if(!data.length){ b.className='panel'; b.innerHTML=sw+'<div class="empty"><b>Nothing waiting</b>All submitted weeks are reviewed.</div>'; bindSw(); return; }
   b.className='panel'; b.innerHTML=sw+`<div class="scroll"><table><thead><tr><th>Officer</th>${AP.all?'<th>Reports to</th>':''}<th>Week</th><th>Submitted</th><th>Week score</th><th></th></tr></thead><tbody>
     ${data.map(s=>`<tr class="click" data-id="${s.id}"><td><div class="kpiname">${esc(s.profiles?.full_name)}</div><div class="sub">${s.profiles?.employee_no?'CAM '+esc(s.profiles.employee_no)+' · ':''}${esc(s.profiles?.designation||'')}</div></td>
-      ${AP.all?`<td class="small">${esc(([S.me,...S.team].find(p=>(p.email||'').toLowerCase()===(s.profiles?.supervisor_email||'').toLowerCase())||{}).full_name||'–')}</td>`:''}<td>${esc(wkLabel(s.week_start))}</td><td class="small">${new Date(s.submitted_at).toLocaleString()}</td><td>${meter(s.score)}</td><td><button class="btn sm">Review</button></td></tr>`).join('')}</tbody></table></div>`;
+      ${AP.all?`<td class="small">${esc(([S.me,...(S.people||S.team)].find(p=>(p.email||'').toLowerCase()===(s.profiles?.supervisor_email||'').toLowerCase())||{}).full_name||'–')}</td>`:''}<td>${esc(wkLabel(s.week_start))}</td><td class="small">${new Date(s.submitted_at).toLocaleString()}</td><td>${meter(s.score)}</td><td><button class="btn sm">Review</button></td></tr>`).join('')}</tbody></table></div>`;
   document.querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>openReview(data.find(x=>x.id===tr.dataset.id), viewApprovals)); bindSw();
 }
 async function openReview(sub, after){
